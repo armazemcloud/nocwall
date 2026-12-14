@@ -409,6 +409,16 @@ foreach ($p in $paineis) {
     }
   }
 
+  # Janela aberta por uma versao sem as opcoes de parede (abaixo): animacoes param quando o Windows
+  # acha que a janela esta coberta. Reabre so ela, uma vez, para pegar as opcoes novas.
+  if ($main -and $main.CommandLine -notlike '*--disable-backgrounding-occluded-windows*') {
+    Write-Host ("[{0}] aberto sem as opcoes de parede - reabrindo" -f $p.N)
+    Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -match $profRx } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
+    $main = $null
+  }
+
   if (-not $main) {
     Set-ProfileZoom $prof $zoom          # grava o zoom do painel no perfil antes de abrir
     try { [IO.File]::WriteAllText($zoomFile, $zoom.ToString('R', $inv)) } catch {}
@@ -416,7 +426,12 @@ foreach ($p in $paineis) {
       "--user-data-dir=`"$prof`"", "--app=$($p.Url)",
       "--window-position=$($t.X),$($t.Y)", "--window-size=$W,$H",
       "--no-first-run", "--noerrdialogs", "--disable-session-crashed-bubble",
-      "--disable-features=Translate,TranslateUI", "--remote-debugging-port=$port")
+      # Parede: a janela nunca e tratada como "em segundo plano". Sem isso o Chrome deixa de desenhar
+      # (animacoes CSS paradas, ex.: ventoinhas) quando o Windows considera a janela coberta, o que
+      # acontece com janelas recortadas (SetWindowRgn), vizinhas no mosaico ou a tela travada/sem sessao.
+      "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+      "--disable-background-timer-throttling",
+      "--disable-features=Translate,TranslateUI,CalculateNativeWinOcclusion", "--remote-debugging-port=$port")
   }
 
   # Procura a janela entre TODOS os processos Chrome deste perfil (ate 15 s)
